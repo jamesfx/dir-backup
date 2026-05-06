@@ -7,11 +7,36 @@ Apply (-a):        1) backup all timestamps  2) delete matching files  3) restor
 """
 
 import os
+import re
 import sys
 import json
 import argparse
 from datetime import datetime
 from pathlib import Path
+
+
+# ---------------------------------------------------------------------------
+# yy년mm월전체 pattern inference
+# ---------------------------------------------------------------------------
+
+def infer_from_dirname(dirname: str):
+    """
+    If dirname matches 'yy년mm월전체', return (before, after, dat_filename).
+    Otherwise return (None, None, None).
+    """
+    m = re.search(r'(\d{2})년(\d{2})월전체', dirname)
+    if not m:
+        return None, None, None
+
+    yy, mm = int(m.group(1)), int(m.group(2))
+    year = 2000 + yy
+    next_year  = year + 1 if mm == 12 else year
+    next_month = 1        if mm == 12 else mm + 1
+
+    before   = datetime(year, mm, 1)
+    after    = datetime(next_year, next_month, 2)
+    dat_name = f"{yy:02d}{mm:02d}.dat"
+    return before, after, dat_name
 
 
 # ---------------------------------------------------------------------------
@@ -254,12 +279,25 @@ def main():
 
     args = parser.parse_args()
 
-    if not args.before and not args.after:
-        parser.error("at least one of --before or --after is required")
-
     directory = Path(args.directory).resolve()
     if not directory.is_dir():
         parser.error(f"'{directory}' is not a directory")
+
+    # Auto-infer before/after/dat from directory name when not explicitly given
+    inf_before, inf_after, inf_dat = infer_from_dirname(directory.name)
+    if inf_before is not None:
+        if not args.before and not args.after:
+            args.before  = inf_before
+            args.after   = inf_after
+            args.use_or  = True
+            print(f"(auto) detected '{directory.name}' -> --before {fmt_dt(args.before)} --after {fmt_dt(args.after)} --or")
+            if not args.file:
+                args.file = inf_dat
+                print(f"(auto) backup file -> {args.file}")
+            print()
+
+    if not args.before and not args.after:
+        parser.error("at least one of --before or --after is required")
 
     cond_desc = filter_description(args.before, args.after, args.use_or)
 
